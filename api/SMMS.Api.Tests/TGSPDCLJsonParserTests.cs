@@ -103,10 +103,82 @@ public class TGSPDCLJsonParserTests
         });
         var provider = new TGSPDCLProvider(client, _parser, options, NullLogger<TGSPDCLProvider>.Instance);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<UtilityProviderConfigurationException>(() =>
             provider.FetchBillAsync(new UtilityConnection { ConsumerNumber = "115362356" }, CancellationToken.None));
 
-        Assert.Contains("ApiKey", error.Message);
+        Assert.Contains("TGSPDCL_API_KEY", error.Message);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task Provider_ReportsRejectedCredentialsWithoutRetrying(HttpStatusCode status)
+    {
+        var handler = new SequenceHandler(status, HttpStatusCode.OK);
+        using var client = new HttpClient(handler);
+        var provider = CreateProvider(client);
+
+        var error = await Assert.ThrowsAsync<UtilityProviderConfigurationException>(() =>
+            provider.FetchBillAsync(new UtilityConnection { ConsumerNumber = "000000000" }, CancellationToken.None));
+
+        Assert.Contains("TGSPDCL_API_KEY", error.Message);
+        Assert.Equal(1, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Provider_RetriesTemporaryFailureAndReturnsBill()
+    {
+        var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
+        using var client = new HttpClient(handler);
+
+        var result = await CreateProvider(client).FetchBillAsync(
+            new UtilityConnection { ConsumerNumber = "000000000" }, CancellationToken.None);
+
+        Assert.Equal(125m, result?.BillAmount);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Provider_ReturnsNoBillAfterSuccessfulRetry()
+    {
+        var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK)
+        {
+            ResponseBody = """{"message":"Consumer not found."}"""
+        };
+        using var client = new HttpClient(handler);
+
+        var result = await CreateProvider(client).FetchBillAsync(
+            new UtilityConnection { ConsumerNumber = "000000000" }, CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    private TGSPDCLProvider CreateProvider(HttpClient client) => new(client, _parser,
+        Options.Create(new UtilityIntegrationOptions
+        {
+            RetryCount = 2,
+            Providers = new()
+            {
+                ["TGSPDCL"] = new()
+                {
+                    BillUrlTemplate = "https://tgsouthernpower.org/api/public/bill?uscno={ConsumerNumber}",
+                    ApiKey = "test-api-key"
+                }
+            }
+        }), NullLogger<TGSPDCLProvider>.Instance);
+
+    private sealed class SequenceHandler(params HttpStatusCode[] statuses) : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+        public string ResponseBody { get; init; } = """{"BILLDATE":"02-Nov-26","AMOUNTPAYABLE":125}""";
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(statuses[RequestCount++])
+            {
+                Content = new StringContent(ResponseBody)
+            });
     }
 
     private sealed class RecordingHandler(string responseBody) : HttpMessageHandler
