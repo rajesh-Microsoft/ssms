@@ -293,7 +293,10 @@ td:first-child,td strong{color:var(--ink);}
   .card-hdr{flex-direction:column;align-items:stretch;gap:10px;}
   .search-row{width:100%;}
   .search-row > *{flex:1 1 100%;min-width:0;width:100%;}
-  .search-row input,.search-row select,.search-row .xs,.search-row .xd{min-width:0;width:100%;}
+  /* Text/number/date inputs and selects go full width; checkboxes keep their own fixed
+     size (.check in styles.css) so a filter toggle doesn't balloon to fill the row. */
+  .search-row input:not([type=checkbox]):not([type=radio]),.search-row select,.search-row .xs,.search-row .xd{min-width:0;width:100%;}
+  .search-row .check{justify-content:center;}
   #topFilters{flex:1 1 100%;display:flex;gap:8px;}
   #topFilters > *{flex:1 1 0;min-width:0;}
 
