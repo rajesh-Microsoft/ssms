@@ -33,6 +33,12 @@ public class Expense : IAuditable, ISoftDelete
     [MaxLength(500)]
     public string? Remarks { get; set; }
 
+    /// <summary>Marks a cost shared with other societies (e.g. a jointly used facility or vendor).
+    /// Still booked in full against this society's own ledger exactly like any other expense — the
+    /// flag only identifies it so it can be found at month end for a manual reconciliation between
+    /// the societies. No cross-society settlement is computed or automated.</summary>
+    public bool IsCommon { get; set; }
+
     /// <summary>Set when a contributor funded this cost out of pocket. The cost is the society's from
     /// day one, but no society cash left the bank, so this row is excluded from cash-in-hand until
     /// the matching liability is repaid.</summary>

@@ -19,7 +19,7 @@ public class ExpensesController(SmmsDbContext db, IFileStorage storage, AuditSer
 
     private static ExpenseDto ToDto(Expense e) => new(
         e.Id, e.ExpenseDate, e.Category, e.Description, e.Vendor, e.Amount, e.PaymentMode, e.Month, e.Year,
-        e.Remarks, e.FundedByLiabilityId, e.Attachments.Count);
+        e.Remarks, e.FundedByLiabilityId, e.Attachments.Count, e.IsCommon);
 
     private const string LiabilityOwned =
         "This cost was funded by a contributor and belongs to its liability. Edit or remove it from the Liabilities screen.";
@@ -32,12 +32,14 @@ public class ExpensesController(SmmsDbContext db, IFileStorage storage, AuditSer
         || await db.SalarySettlements.AnyAsync(s => s.ExpenseId == expenseId);
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<ExpenseDto>>> GetAll([FromQuery] int? year, [FromQuery] int? month)
+    public async Task<ActionResult<IEnumerable<ExpenseDto>>> GetAll(
+        [FromQuery] int? year, [FromQuery] int? month, [FromQuery] bool? isCommon)
     {
         if (!User.CanView(PermissionModules.Expenses)) return Forbid();
         var query = db.Expenses.Include(e => e.Attachments).AsQueryable();
         if (year.HasValue) query = query.Where(e => e.Year == year.Value);
         if (month.HasValue) query = query.Where(e => e.Month == month.Value);
+        if (isCommon.HasValue) query = query.Where(e => e.IsCommon == isCommon.Value);
         var results = await query.OrderByDescending(e => e.ExpenseDate).ToListAsync();
         return Ok(results.Select(ToDto));
     }
@@ -64,7 +66,8 @@ public class ExpensesController(SmmsDbContext db, IFileStorage storage, AuditSer
             PaymentMode = request.PaymentMode,
             Month = request.Month,
             Year = request.Year,
-            Remarks = request.Remarks
+            Remarks = request.Remarks,
+            IsCommon = request.IsCommon
         };
         db.Expenses.Add(expense);
         await db.SaveChangesAsync();
@@ -90,6 +93,7 @@ public class ExpensesController(SmmsDbContext db, IFileStorage storage, AuditSer
         expense.Month = request.Month;
         expense.Year = request.Year;
         expense.Remarks = request.Remarks;
+        expense.IsCommon = request.IsCommon;
         await db.SaveChangesAsync();
         await audit.LogAsync("Expenses", "Update", $"Updated expense id {id}");
         return NoContent();

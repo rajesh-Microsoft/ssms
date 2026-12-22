@@ -120,7 +120,8 @@ async function loadExpenses(){
     monthNum: e.month,
     year: e.year,
     remarks: e.remarks || '',
-    fundedByLiabilityId: e.fundedByLiabilityId || null
+    fundedByLiabilityId: e.fundedByLiabilityId || null,
+    isCommon: !!e.isCommon
   }));
 }
 
@@ -1058,6 +1059,7 @@ function renderExpenses(){
 
   const search = document.getElementById('expSearch').value.toLowerCase();
   const cat    = document.getElementById('expCatF').value;
+  const commonOnly = document.getElementById('expCommonF')?.checked;
   const m = topMonth(), y = topYear();
 
   const data = DB.expenses.filter(e=>{
@@ -1067,13 +1069,16 @@ function renderExpenses(){
     const desc = fld(e,'description','Description','').toLowerCase();
     const ven  = fld(e,'vendor','Vendor','').toLowerCase();
     const catL = catV.toLowerCase();
-    return (!m||mo===m) && (!y||yr===y) && (!cat||catV===cat) && (!search||desc.includes(search)||ven.includes(search)||catL.includes(search));
+    const isCommon = !!fld(e,'isCommon','IsCommon');
+    return (!m||mo===m) && (!y||yr===y) && (!cat||catV===cat) && (!commonOnly||isCommon)
+      && (!search||desc.includes(search)||ven.includes(search)||catL.includes(search));
   });
 
   renderPage('exp', data, renderExpRow);
 
   // summary bar
-  const totalExp  = data.reduce((s,e)=>s+getAmt(e),0);
+  const totalExp    = data.reduce((s,e)=>s+getAmt(e),0);
+  const commonExp    = data.filter(e=>!!fld(e,'isCommon','IsCommon')).reduce((s,e)=>s+getAmt(e),0);
   const catTotals = {};
   data.forEach(e=>{ const c=fld(e,'category','Category')||'Other'; catTotals[c]=(catTotals[c]||0)+getAmt(e); });
   const topCats   = Object.entries(catTotals).sort((a,b)=>b[1]-a[1]).slice(0,3);
@@ -1090,6 +1095,10 @@ function renderExpenses(){
       <div style="text-align:center;padding:6px 16px;background:#fed7d7;border-radius:8px;">
         <div style="font-size:10px;color:#9b2c2c;margin-bottom:2px;">🧾 Total Expenses</div>
         <div style="font-size:16px;font-weight:800;color:#9b2c2c;">₹${totalExp.toLocaleString('en-IN')}</div>
+      </div>
+      <div style="text-align:center;padding:6px 16px;background:rgba(108,99,255,.18);border-radius:8px;" title="Shared costs to reconcile with the other society/societies at month end">
+        <div style="font-size:10px;color:var(--accent);margin-bottom:2px;">🔗 Common (to settle)</div>
+        <div style="font-size:16px;font-weight:800;color:var(--accent);">₹${commonExp.toLocaleString('en-IN')}</div>
       </div>
       ${topCats.map(([cat,amt])=>`
       <div style="text-align:center;padding:6px 16px;background:rgba(108,99,255,.10);border-radius:8px;">
@@ -1121,9 +1130,14 @@ function renderExpRow(e, i){
   const catCell = owned
     ? `${cat} <span class="badge b-pending" title="Funded out of pocket \u2014 manage from Liabilities">\ud83c\udfe6 owed</span>`
     : cat;
+  const isCommon = !!fld(e,'isCommon','IsCommon');
+  const commonCell = isCommon
+    ? `<span title="Common expense \u2014 shared with other societies, settle manually at month end">🔗</span>`
+    : '';
   return `<tr>
     <td>${i+1}</td><td>${dt}</td><td>${catCell}</td><td>${desc}</td><td>${ven}</td>
     <td>₹${amt.toLocaleString('en-IN')}</td><td>${mode}</td><td>${moN}</td><td>${yr}</td><td>${rem}</td>
+    <td>${commonCell}</td>
     <td>${attachBtn}${canEdit('Expenses') ? (owned
       ? `<button class="ic-btn" title="Funded by a contributor \u2014 manage from Liabilities" onclick="showTab('liabilities')">\ud83c\udfe6</button>`
       : `<div class="act-btns">
@@ -1148,7 +1162,8 @@ async function saveExpense(){
     paymentMode: document.getElementById('exp-mode').value,
     month: mo,
     year: +document.getElementById('exp-year').value,
-    remarks: document.getElementById('exp-remarks').value
+    remarks: document.getElementById('exp-remarks').value,
+    isCommon: document.getElementById('exp-common').checked
   };
   try{
     let expenseId = editId.exp;
@@ -1240,6 +1255,7 @@ function editExpense(id){
   document.getElementById('exp-month').value   = getMonth(e);
   document.getElementById('exp-year').value    = getYear(e);
   document.getElementById('exp-remarks').value = fld(e,'remarks','Remarks');
+  document.getElementById('exp-common').checked = !!fld(e,'isCommon','IsCommon');
   const picker = document.getElementById('exp-files');
   if(picker) picker.value = '';
   renderExpenseAttachList(id);
@@ -2727,7 +2743,7 @@ function openModal(type){
   if(type==='user' && !isAdmin()) return toast('Read-only access — Admin only.','warn');
   editId[type]=null;
   if(type==='col'){ document.getElementById('col-modal-title').textContent='Add Collection'; populateMemberDropdown(); document.getElementById('col-date').value=new Date().toISOString().split('T')[0]; document.getElementById('col-month').value=new Date().getMonth()+1; document.getElementById('col-year').value=new Date().getFullYear(); document.getElementById('col-amount').value=''; document.getElementById('col-remarks').value=''; }
-  if(type==='exp'){ document.getElementById('exp-modal-title').textContent='Add Expense'; populateCatDropdown(); document.getElementById('exp-date').value=new Date().toISOString().split('T')[0]; document.getElementById('exp-month').value=new Date().getMonth()+1; document.getElementById('exp-year').value=new Date().getFullYear(); document.getElementById('exp-amount').value=''; document.getElementById('exp-desc').value=''; document.getElementById('exp-vendor').value=''; document.getElementById('exp-remarks').value=''; const expFiles=document.getElementById('exp-files'); if(expFiles) expFiles.value=''; renderExpenseAttachList(null); }
+  if(type==='exp'){ document.getElementById('exp-modal-title').textContent='Add Expense'; populateCatDropdown(); document.getElementById('exp-date').value=new Date().toISOString().split('T')[0]; document.getElementById('exp-month').value=new Date().getMonth()+1; document.getElementById('exp-year').value=new Date().getFullYear(); document.getElementById('exp-amount').value=''; document.getElementById('exp-desc').value=''; document.getElementById('exp-vendor').value=''; document.getElementById('exp-remarks').value=''; document.getElementById('exp-common').checked=false; const expFiles=document.getElementById('exp-files'); if(expFiles) expFiles.value=''; renderExpenseAttachList(null); }
   if(type==='inc'){ document.getElementById('inc-modal-title').textContent='Add Income'; populateIncomeCatDropdown(); document.getElementById('inc-date').value=new Date().toISOString().split('T')[0]; document.getElementById('inc-month').value=new Date().getMonth()+1; document.getElementById('inc-year').value=new Date().getFullYear(); document.getElementById('inc-amount').value=''; document.getElementById('inc-desc').value=''; document.getElementById('inc-source').value=''; document.getElementById('inc-reference').value=''; document.getElementById('inc-remarks').value=''; }
   if(type==='mem'){ document.getElementById('mem-modal-title').textContent='Add Member'; populateFloorDropdown('mem-floor'); populateTowerDatalist(); document.getElementById('mem-name').value=''; document.getElementById('mem-flat').value=''; document.getElementById('mem-area').value=''; populateFlatTypeDropdown(''); document.getElementById('mem-tower').value=''; document.getElementById('mem-mobile').value=''; document.getElementById('mem-email').value=''; }
   if(type==='cmp'){

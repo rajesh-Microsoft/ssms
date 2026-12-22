@@ -647,6 +647,9 @@ namespace SMMS.Api.Migrations
                     b.Property<int?>("FundedByLiabilityId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("IsCommon")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
