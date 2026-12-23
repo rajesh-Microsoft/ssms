@@ -2,8 +2,6 @@ using SMMS.Api.Models;
 
 namespace SMMS.Api.Services.Utilities;
 
-public class UtilityProviderConfigurationException(string message) : InvalidOperationException(message);
-
 public record UtilityBillResult(
     DateTime BillingMonth,
     string? BillNumber,

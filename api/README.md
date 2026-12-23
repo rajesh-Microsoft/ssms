@@ -155,18 +155,10 @@ Utility connections are tenant-local and configured by society administrators fr
 **Settings > Utility Connections**. TGSPDCL is the first provider; additional providers register
 an `IUtilityProvider` implementation without changing connection, bill, budget, or UI code.
 
-The TGSPDCL provider calls the authenticated JSON bill endpoint configured under
-`Utilities:Providers:TGSPDCL:BillUrlTemplate` and sends its API key in `X-API-Key`.
-Supply a valid, provider-issued key through `Utilities:Providers:TGSPDCL:ApiKey`
-(for example, with .NET user-secrets), or `TGSPDCL_API_KEY` for Docker Compose.
-Never commit the key. After changing the Compose environment, recreate the API container;
-restarting an existing container does not update its environment.
-
-Missing credentials and upstream HTTP 401/403 responses produce an actionable configuration
-error for the administrator, rather than a generic provider outage. Authentication failures
-are not retried. A 403 can also indicate provider-side access restrictions: verify the key
-and access permissions with TGSPDCL. Check the connection's `LastFetchError` and API logs
-for diagnosis without exposing the key.
+The TGSPDCL provider uses the configured direct bill URL first and parses server-rendered HTML
+with HtmlAgilityPack. If a provider later requires client-side rendering, Playwright Chromium is
+available as an automatic fallback. Provider URLs and browser selectors live under
+`Utilities:Providers` in `appsettings.json`; none are hardcoded in the provider implementation.
 
 Active, auto-fetch connections are checked daily at 08:00 Asia/Kolkata. Fetches retry with
 exponential backoff, update the connection's last error without crashing the sweep, upsert one
@@ -175,8 +167,11 @@ budget month overrides that category's estimate in projections, but does not cre
 the admin still books payment through the existing Budget Planner workflow.
 
 The EF migration is `20260814171119_AddUtilityBillIntegration`. A reviewable standalone script is
-also available at `deploy/sql/20260814171119_AddUtilityBillIntegration.sql`.
-TGSPDCL fetching uses HTTP directly and does not require Playwright or Chromium.
+also available at `deploy/sql/20260814171119_AddUtilityBillIntegration.sql`. The Playwright
+fallback is disabled by default and Chromium is not installed in the image: it added ~2GB and
+filled the VM disk, and TGSPDCL server-renders its bill so the fallback never fires. To enable it
+for a provider that needs it, restore the `install-playwright` line in the Dockerfile and set
+`Utilities:PlaywrightFallbackEnabled` to true.
 
 Utility endpoints:
 

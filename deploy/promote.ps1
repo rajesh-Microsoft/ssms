@@ -9,9 +9,11 @@ on, the environment before it: dev -> pprod -> uat. The sign-off is recorded on 
 as DEPLOYED_VERIFIED and is cleared by the next deploy there, so it can never outlive
 the code it refers to.
 
-dev and UAT share the MCAPS VM and are driven over SSH. Pre-prod lives on a separate
-MSDN VM where SSH from this workstation is blocked by local endpoint security, so it is
-driven through `az vm run-command`, with the archive staged in blob storage.
+dev lives on its own MCAPS VM (ssms-webserver) and is driven over SSH. Pre-prod and UAT
+each have their own dedicated VM on the MSDN subscription, where SSH from this workstation
+is blocked by local endpoint security, so both are driven through `az vm run-command`, with
+the archive staged in blob storage. UAT was migrated off the old shared MCAPS box onto
+smms-uat-vm (resource group smms-uat-rg) so it no longer depends on the dev VM's lifecycle.
 
 .EXAMPLE
   ./deploy/promote.ps1 -Environment dev
@@ -46,10 +48,19 @@ $pprodRg = 'smms-pprod-rg'
 $pprodVm = 'smms-pprod-vm'
 $pprodSa = 'smmspprod183143'
 
-# dev and UAT share one VM on the MCAPS subscription.
+# dev keeps its own VM on the MCAPS subscription.
 $devSub = '35fafe5f-7621-4ee4-8bae-c2accf4fec38'
 $devRg = 'ssms-prod-rg'
 $devVm = 'ssms-webserver'
+
+# UAT: migrated off the shared MCAPS box onto its own VM on the MSDN (pprod) subscription,
+# reached only through the Azure agent (same reachability constraints as pprod from this
+# workstation). Provisioned as a fresh-rebuild copy of the former ssms-webserver UAT stack:
+# same commit, same .env secrets, same TLS cert (copied, not reissued), same databases.
+$uatSub = $pprodSub
+$uatRg = 'smms-uat-rg'
+$uatVm = 'smms-uat-vm'
+
 # Staging only needs to be an HTTPS URL the box can curl, so it does not have to live on the
 # same subscription as the VM. The MCAPS backup account disables shared keys and its data plane
 # rejects tokens from the signed-in tenant, so the pre-prod account carries the archive for
@@ -108,23 +119,26 @@ $targets = @{
         Previous  = 'dev'
     }
     uat   = @{
-        Transport = 'ssh'
-        Sub       = $devSub
-        Rg        = $devRg
-        Vm        = $devVm
+        Transport = 'runcommand'
+        Sub       = $uatSub
+        Rg        = $uatRg
+        Vm        = $uatVm
         Sa        = $stageSa
         SaRg      = $stageRg
         SaSub     = $stageSub
-        Root      = '/home/ssmsadmin/smms/SMMS'
-        Image     = 'smms-smms-api'
+        Root      = '/opt/smms/app'
+        Image     = 'app-smms-api'
         Api       = 'smms-api'
         Ui        = 'smms-ui'
         Site      = 'https://demo.yuvaansoft.shop/'
         ApiProbe  = 'https://demo.yuvaansoft.shop/api/me'
-        CurlOpts  = ''
+        # UAT terminates its own TLS (cert copied from the old box at migration time), so
+        # probe it by name but resolve it to itself - same trick as pprod.
+        CurlOpts  = '--resolve demo.yuvaansoft.shop:443:127.0.0.1'
         Restore   = 'true'
         Guard     = "if grep -q '^name:' docker-compose.yml; then echo 'ABORT: a non-UAT compose file landed on UAT'; exit 1; fi`nif ! grep -q 'container_name: smms-api' docker-compose.yml; then echo 'ABORT: unrecognised compose file'; exit 1; fi"
-        Own       = 'chown -R ssmsadmin:ssmsadmin /home/ssmsadmin/smms 2>/dev/null || true'
+        # run-command runs as root; hand the tree back so the box stays usable as ssmsadmin.
+        Own       = 'chown -R ssmsadmin:ssmsadmin /opt/smms'
         Previous  = 'pprod'
     }
 }

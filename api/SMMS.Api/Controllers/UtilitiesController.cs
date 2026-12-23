@@ -152,7 +152,6 @@ public class UtilitiesController(
             return Ok(new UtilityFetchDto(result.BillAvailable, result.Created, result.Message, bill is null ? null : ToDto(bill)));
         }
         catch (KeyNotFoundException) { return NotFound(); }
-        catch (UtilityProviderConfigurationException ex) { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = ex.Message }); }
         catch (HttpRequestException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "The utility provider is currently unavailable. Please try again later." }); }
     }
 
